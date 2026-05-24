@@ -1,0 +1,219 @@
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// Make canvas responsive for mobile
+function resizeCanvas() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+let camera = { x: 0, y: 0, zoom: 1, shake: 0 };
+
+class Stickman {
+    constructor(x, color) {
+        this.x = x;
+        this.y = canvas.height * 0.65;
+        this.color = color;
+        this.health = 100;
+        this.facing = 1;
+        this.state = 'idle';
+        this.frame = 0;
+        this.velY = 0;
+        this.onGround = true;
+    }
+
+    update() {
+        this.frame++;
+        this.velY += 0.8;
+        this.y += this.velY;
+        if (this.y > canvas.height * 0.65) {
+            this.y = canvas.height * 0.65;
+            this.velY = 0;
+            this.onGround = true;
+        }
+    }
+
+    draw() {
+        ctx.save();
+        ctx.translate(this.x - camera.x, this.y - camera.y);
+        ctx.scale(this.facing * camera.zoom, camera.zoom);
+
+        const bob = Math.sin(this.frame / 5) * 4;
+        const armSwing = this.state === 'attack' ? Math.sin(this.frame / 1.8) * 45 : Math.sin(this.frame / 8) * 18;
+
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+
+        // Head
+        ctx.beginPath();
+        ctx.arc(0, -85 + bob, 19, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Body
+        ctx.beginPath();
+        ctx.moveTo(0, -66);
+        ctx.lineTo(0, 25);
+        ctx.stroke();
+
+        // Legs
+        ctx.beginPath();
+        ctx.moveTo(0, 25);
+        ctx.lineTo(-28, 85 + Math.sin(this.frame/6)*10);
+        ctx.moveTo(0, 25);
+        ctx.lineTo(28, 85 - Math.sin(this.frame/6)*10);
+        ctx.stroke();
+
+        // Arms - very anime/exaggerated
+        ctx.beginPath();
+        ctx.moveTo(0, -42);
+        ctx.lineTo(-38 + armSwing * 0.6, -15 + armSwing);
+        ctx.moveTo(0, -42);
+        ctx.lineTo(38 - armSwing * 0.6, -25 - armSwing * 1.3);
+        ctx.stroke();
+
+        // Energy slash effect
+        if (this.state === 'attack') {
+            ctx.strokeStyle = 'rgba(255, 220, 80, 0.75)';
+            ctx.lineWidth = 22;
+            ctx.beginPath();
+            ctx.moveTo(35, -45);
+            ctx.lineTo(85, -75);
+            ctx.stroke();
+        }
+
+        ctx.restore();
+    }
+}
+
+class Particle { /* Same as before */ 
+    constructor(x, y, color) {
+        this.x = x; this.y = y;
+        this.vx = Math.random() * 14 - 7;
+        this.vy = Math.random() * -12 - 6;
+        this.life = 35;
+        this.color = color;
+    }
+    update() {
+        this.x += this.vx; this.y += this.vy; this.vy += 0.45; this.life--;
+    }
+    draw() {
+        ctx.globalAlpha = this.life / 35;
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x - camera.x, this.y - camera.y, 9, 9);
+    }
+}
+
+const player = new Stickman(canvas.width * 0.3, '#00ddff');
+const enemy = new Stickman(canvas.width * 0.7, '#ff3366');
+const particles = [];
+
+// Touch Controls
+let moveLeft = false;
+let moveRight = false;
+let isJumping = false;
+let isAttacking = false;
+
+document.getElementById('left').addEventListener('touchstart', () => moveLeft = true);
+document.getElementById('left').addEventListener('touchend', () => moveLeft = false);
+
+document.getElementById('right').addEventListener('touchstart', () => moveRight = true);
+document.getElementById('right').addEventListener('touchend', () => moveRight = false);
+
+document.getElementById('jump').addEventListener('touchstart', () => {
+    if (player.onGround) {
+        player.velY = -19;
+        player.onGround = false;
+    }
+});
+
+document.getElementById('attack').addEventListener('touchstart', () => {
+    if (player.state !== 'attack') {
+        player.state = 'attack';
+        if (Math.abs(player.x - enemy.x) < 150) {
+            enemy.health -= 12;
+            createImpact(enemy.x, enemy.y - 60);
+            cinematicShake(22);
+        }
+        setTimeout(() => player.state = 'idle', 180);
+    }
+});
+
+// Prevent scrolling
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+function cinematicShake(intensity) {
+    camera.shake = intensity;
+}
+
+function createImpact(x, y) {
+    for (let i = 0; i < 28; i++) {
+        particles.push(new Particle(x, y, i % 4 === 0 ? '#ffff44' : '#ff8800'));
+    }
+    cinematicShake(15);
+}
+
+function loop() {
+    ctx.fillStyle = '#0a001f';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    player.update();
+    enemy.update();
+
+    // Mobile movement
+    if (moveLeft) player.x -= 7;
+    if (moveRight) player.x += 7;
+
+    // Simple enemy AI
+    if (Math.random() < 0.035) {
+        enemy.state = 'attack';
+        if (Math.abs(player.x - enemy.x) < 140) {
+            player.health -= 9;
+            createImpact(player.x, player.y - 55);
+        }
+        setTimeout(() => enemy.state = 'idle', 220);
+    }
+
+    // Auto face each other
+    player.facing = player.x < enemy.x ? 1 : -1;
+    enemy.facing = enemy.x < player.x ? 1 : -1;
+
+    player.draw();
+    enemy.draw();
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+        particles[i].update();
+        particles[i].draw();
+        if (particles[i].life <= 0) particles.splice(i, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // Camera
+    camera.x = (player.x + enemy.x) / 2 - canvas.width / 2;
+    if (camera.shake > 0) {
+        camera.x += (Math.random() - 0.5) * camera.shake;
+        camera.shake *= 0.82;
+    }
+
+    // Health UI
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 22px Arial';
+    ctx.fillText(`YOU ${Math.max(0, player.health)}`, 40, 60);
+    ctx.fillText(`${Math.max(0, enemy.health)} ENEMY`, canvas.width - 180, 60);
+
+    if (player.health <= 0 || enemy.health <= 0) {
+        ctx.fillStyle = 'rgba(0,0,0,0.85)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ff2266';
+        ctx.font = 'bold 68px Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(player.health <= 0 ? 'DEFEAT' : 'VICTORY', canvas.width/2, canvas.height/2);
+    } else {
+        requestAnimationFrame(loop);
+    }
+}
+
+loop();
